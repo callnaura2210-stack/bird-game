@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Pixel Bird Jump</title>
+
+<style>
+body{
+margin:0;
+background:#87CEEB;
+font-family:Arial;
+text-align:center;
+}
+
+canvas{
+display:block;
+margin:auto;
+border:3px solid black;
+background:#87CEEB;
+image-rendering:pixelated;
+}
+
+#gameOver{
+position:absolute;
+top:40%;
+left:50%;
+transform:translate(-50%,-50%);
+background:#ff3b3b;
+color:white;
+padding:25px;
+border-radius:12px;
+display:none;
+}
+
+button{
+padding:10px 20px;
+font-size:16px;
+cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🐦 Pixel Bird Jump</h2>
+<p>SPASI / klik untuk terbang</p>
+
+<canvas id="game" width="420" height="520"></canvas>
+
+<div id="gameOver">
+<h1>GAME OVER</h1>
+<p id="finalScore"></p>
+<p id="bestScore"></p>
+<button onclick="restartGame()">Main Lagi</button>
+</div>
+
+<script>
+
+const canvas=document.getElementById("game")
+const ctx=canvas.getContext("2d")
+
+/* AUDIO */
+const audioCtx=new(window.AudioContext||window.webkitAudioContext)()
+
+function jumpSound(){
+let o=audioCtx.createOscillator()
+let g=audioCtx.createGain()
+o.type="square"
+o.frequency.value=700
+o.connect(g)
+g.connect(audioCtx.destination)
+g.gain.value=0.2
+o.start()
+o.stop(audioCtx.currentTime+0.08)
+}
+
+function loseSound(){
+let o=audioCtx.createOscillator()
+let g=audioCtx.createGain()
+o.type="sawtooth"
+o.frequency.setValueAtTime(400,audioCtx.currentTime)
+o.frequency.exponentialRampToValueAtTime(80,audioCtx.currentTime+0.5)
+o.connect(g)
+g.connect(audioCtx.destination)
+g.gain.value=0.3
+o.start()
+o.stop(audioCtx.currentTime+0.5)
+}
+
+/* BEST SCORE */
+let bestScore = localStorage.getItem("bestScore") || 0
+
+/* GAME DATA */
+let bird
+let pipes
+let score
+let running
+
+let clouds=[]
+let mountains=[]
+
+function initGame(){
+
+bird={
+x:120,
+y:200,
+gravity:0.45,
+lift:-9,
+velocity:0
+}
+
+pipes=[]
+score=0
+running=true
+
+clouds=[
+{x:50,y:80},
+{x:200,y:120},
+{x:340,y:60}
+]
+
+mountains=[
+{x:0},
+{x:220},
+{x:420}
+]
+
+document.getElementById("gameOver").style.display="none"
+
+}
+
+/* CLOUD */
+
+function drawCloud(x,y){
+
+ctx.fillStyle="white"
+ctx.fillRect(x,y,30,10)
+ctx.fillRect(x+10,y-5,30,10)
+ctx.fillRect(x+25,y,30,10)
+
+}
+
+/* MOUNTAIN */
+
+function drawMountain(x){
+
+ctx.fillStyle="#5b8c3a"
+
+ctx.beginPath()
+ctx.moveTo(x,520)
+ctx.lineTo(x+120,350)
+ctx.lineTo(x+240,520)
+ctx.fill()
+
+ctx.fillStyle="#4a7a2f"
+ctx.beginPath()
+ctx.moveTo(x+120,350)
+ctx.lineTo(x+180,520)
+ctx.lineTo(x+240,520)
+ctx.fill()
+
+}
+
+/* BIRD */
+
+function drawBird(x,y){
+
+let p=6
+
+ctx.fillStyle="#4f46e5"
+ctx.fillRect(x+p,y+p,p*4,p*3)
+
+ctx.fillRect(x+p*4,y+p,p*2,p*2)
+
+ctx.fillStyle="#3730a3"
+ctx.fillRect(x+p*2,y+p*2,p*2,p*2)
+
+ctx.fillStyle="white"
+ctx.fillRect(x+p*4.8,y+p*1.3,p,p)
+
+ctx.fillStyle="black"
+ctx.fillRect(x+p*5,y+p*1.5,2,2)
+
+ctx.fillStyle="orange"
+ctx.fillRect(x+p*6,y+p*2,p,p)
+
+ctx.fillStyle="#6366f1"
+ctx.fillRect(x,y+p*2,p*2,p)
+
+}
+
+/* PIPE */
+
+function drawPipe(x,top,bottom){
+
+ctx.fillStyle="#2ecc71"
+ctx.fillRect(x,0,60,top)
+
+ctx.fillStyle="#4fff9a"
+ctx.fillRect(x+5,0,8,top)
+
+ctx.fillStyle="#27ae60"
+ctx.fillRect(x-5,top-15,70,15)
+
+ctx.fillStyle="#2ecc71"
+ctx.fillRect(x,bottom,60,canvas.height)
+
+ctx.fillStyle="#4fff9a"
+ctx.fillRect(x+5,bottom,8,canvas.height)
+
+ctx.fillStyle="#27ae60"
+ctx.fillRect(x-5,bottom,70,15)
+
+}
+
+/* BACKGROUND */
+
+function updateBackground(){
+
+for(let c of clouds){
+
+c.x-=0.5
+
+if(c.x<-60){
+c.x=canvas.width+Math.random()*100
+}
+
+}
+
+for(let m of mountains){
+
+m.x-=0.3
+
+if(m.x<-240){
+m.x=canvas.width
+}
+
+}
+
+}
+
+function drawBackground(){
+
+for(let m of mountains){
+drawMountain(m.x)
+}
+
+for(let c of clouds){
+drawCloud(c.x,c.y)
+}
+
+}
+
+/* PIPE LOOP */
+
+function drawPipes(){
+
+for(let i=0;i<pipes.length;i++){
+
+let p=pipes[i]
+
+drawPipe(p.x,p.top,p.bottom)
+
+p.x-=1.7
+
+if(p.x+60<0){
+pipes.splice(i,1)
+score++
+}
+
+if(
+bird.x+40>p.x &&
+bird.x<p.x+60 &&
+(bird.y<p.top || bird.y+30>p.bottom)
+){
+endGame()
+}
+
+}
+
+}
+
+/* PHYSICS */
+
+function updateBird(){
+
+bird.velocity+=bird.gravity
+bird.y+=bird.velocity
+
+if(bird.y>canvas.height){
+endGame()
+}
+
+}
+
+/* PIPE SPAWN */
+
+function spawnPipe(){
+
+if(!running)return
+
+let gap=200
+let top=Math.random()*200+80
+
+pipes.push({
+x:canvas.width,
+top:top,
+bottom:top+gap
+})
+
+}
+
+/* SCORE */
+
+function drawScore(){
+
+ctx.fillStyle="black"
+ctx.font="20px Arial"
+ctx.fillText("Score: "+score,10,25)
+
+}
+
+/* GAME LOOP */
+
+function gameLoop(){
+
+ctx.clearRect(0,0,canvas.width,canvas.height)
+
+updateBackground()
+drawBackground()
+
+if(running){
+updateBird()
+drawPipes()
+}
+
+drawBird(bird.x,bird.y)
+drawScore()
+
+requestAnimationFrame(gameLoop)
+
+}
+
+/* GAME OVER */
+
+function endGame(){
+
+running=false
+loseSound()
+
+if(score > bestScore){
+bestScore = score
+localStorage.setItem("bestScore", bestScore)
+}
+
+document.getElementById("gameOver").style.display="block"
+document.getElementById("finalScore").innerText="Score: "+score
+document.getElementById("bestScore").innerText="Best Score: "+bestScore
+
+}
+
+function restartGame(){
+initGame()
+}
+
+/* JUMP */
+
+function jump(){
+
+if(!running)return
+
+bird.velocity=bird.lift
+jumpSound()
+
+}
+
+document.addEventListener("keydown",e=>{
+if(e.code==="Space")jump()
+})
+
+canvas.addEventListener("click",jump)
+
+setInterval(spawnPipe,2500)
+
+initGame()
+gameLoop()
+
+</script>
+
+</body>
+</html>
